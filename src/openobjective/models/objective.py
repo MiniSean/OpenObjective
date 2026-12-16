@@ -104,3 +104,13 @@ class ObjectivesDocument(Model):
 
     objectives: list[Objective] = []
     """Root objectives."""
+
+    def by_id(self) -> dict[str, Objective]:
+        """Every objective in the tree by its id, in document order."""
+        found: dict[str, Objective] = {}
+        pending = self.objectives[::-1]
+        while pending:
+            objective = pending.pop()
+            found[objective.id] = objective
+            pending += objective.children[::-1]
+        return found

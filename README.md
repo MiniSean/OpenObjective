@@ -3,8 +3,8 @@
 Keep track of SMART objectives in version-controlled documents that both humans
 and large language models can easily edit.
 
-> Status: early development. Objectives can be validated, loaded and saved
-> from Python, but there are no commands yet; see
+> Status: early development. Projects and objectives can be created,
+> edited, checked and summed from Python, but there are no commands yet; see
 > [docs/requirements.md](docs/requirements.md) for what is being built and
 > [docs/implementation-plan.md](docs/implementation-plan.md) for how.
 

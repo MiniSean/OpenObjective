@@ -253,6 +253,32 @@ def test_missing_objectives_file_is_explained(repository):
 # Failed saves
 
 
+@pytest.mark.parametrize("failures", [2, 99])
+def test_save_waits_for_a_file_in_use(repository, path, monkeypatch, failures):
+    write(path, OBJECTIVES)
+    file = repository.load_objectives("example")
+    file.data["objectives"][0]["title"] = "Changed"
+    replace, attempts = os.replace, []
+
+    def sometimes_denied(*arguments):
+        attempts.append(arguments)
+        if len(attempts) <= failures:
+            raise PermissionError("in use")
+        replace(*arguments)
+
+    monkeypatch.setattr(os, "replace", sometimes_denied)
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+    if failures == 2:
+        repository.save_objectives(file)
+        assert 'title: "Changed"' in read(path)
+    else:
+        with pytest.raises(StorageError, match="in use"):
+            repository.save_objectives(file)
+        assert read(path) == OBJECTIVES
+    assert len(list(path.parent.iterdir())) == 2
+
+
 def test_document_with_errors_is_not_saved(repository, path):
     write(path, OBJECTIVES)
     file = repository.load_objectives("example")

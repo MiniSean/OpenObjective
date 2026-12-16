@@ -1,15 +1,14 @@
 """Finds, loads and saves the YAML documents of a data repository."""
 
-import io
 import os
 import re
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeVar
 
-from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import MarkedYAMLError, YAMLError
 
@@ -26,15 +25,13 @@ from .validation import (
     validate_project,
     validate_settings,
 )
+from .yaml_text import format_yaml, list_offset, parse_yaml
 
 T = TypeVar("T", bound=Model)
 
 DATA_FOLDER_VARIABLE = "OPENOBJECTIVE_DATA"
 
-# ruamel.yaml drops a '---' line and every comment above it. Such a line is turned
-# into this comment while the document is in memory.
-_START_MARKER = re.compile(r"\A((?:[ \t]*(?:#.*)?\n)*)---(?=[ \t]*(?:#.*)?(?:\n|\Z))")
-_START_COMMENT = "#openobjective:document-start"
+_PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 class StorageError(Exception):
@@ -78,6 +75,22 @@ class DataRepository:
         # A file with only comments holds no data.
         data = _read(path) or CommentedMap()
         return _validate(path, data, validate_settings).value
+
+    def create_project(self, name: str, project: Project) -> None:
+        """Create a project without objectives. The name becomes its folder name."""
+        if not _PROJECT_NAME.fullmatch(name):
+            raise StorageError(
+                f"'{name}' cannot be a project name: use letters, digits, - and _"
+            )
+        folder = self.folder / "projects" / name
+        try:
+            folder.mkdir()
+        except FileExistsError as error:
+            raise StorageError(f"{folder} already exists") from error
+        _write(folder / "objectives.yaml", CommentedMap(objectives=CommentedSeq()))
+        # Last, because this file is what makes the folder a project.
+        fields = CommentedMap(project.model_dump(exclude_defaults=True))
+        _write(folder / "project.yaml", fields)
 
     def project_names(self) -> list[str]:
         """Folder names of all projects, sorted."""
@@ -137,7 +150,7 @@ class DataRepository:
 def _read(path: Path) -> object:
     """Parse a YAML file, keeping comments and layout."""
     try:
-        return _parse(path.read_text(encoding="utf-8-sig"))
+        return parse_yaml(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as error:
         raise StorageError(f"{path} does not exist") from error
     except UnicodeDecodeError as error:
@@ -151,8 +164,8 @@ def _read(path: Path) -> object:
 
 def _write(path: Path, data: CommentedMap) -> None:
     """Replace a YAML file in one step, so that it is never half written."""
-    text = _format(data)
-    if _parse(text) != data:
+    text = format_yaml(data, list_offset(data))
+    if parse_yaml(text) != data:
         raise StorageError(f"{path} was not saved: its data would have been changed")
 
     descriptor, temporary = tempfile.mkstemp(
@@ -163,40 +176,29 @@ def _write(path: Path, data: CommentedMap) -> None:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        _replace(temporary, path)
     except BaseException:
         os.unlink(temporary)
         raise
 
 
-def _yaml() -> YAML:
-    yaml = YAML()
-    yaml.preserve_quotes = True
-    yaml.width = 1_000_000  # Never wrap long lines.
-    return yaml
+def _replace(temporary: str, path: Path) -> None:
+    """Replace a file, waiting up to about a second for other programs.
 
-
-def _parse(text: str) -> object:
-    data: object = _yaml().load(_START_MARKER.sub(rf"\1{_START_COMMENT}", text))
-    return data
-
-
-def _format(data: CommentedMap) -> str:
-    yaml = _yaml()
-    offset = _list_offset(data)
-    yaml.indent(mapping=2, sequence=offset + 2, offset=offset)
-    stream = io.StringIO()
-    yaml.dump(data, stream)
-    return stream.getvalue().replace(_START_COMMENT, "---", 1)
-
-
-def _list_offset(data: CommentedMap) -> int:
-    """Spaces before the dashes of the root list, to keep the style of the file."""
-    objectives = data.get("objectives")
-    if not isinstance(objectives, CommentedSeq) or objectives.fa.flow_style():
-        return 2
-    column = objectives.lc.col
-    return column if isinstance(column, int) else 2
+    Windows refuses while another program, such as a virus scanner, has it open.
+    """
+    for wait in (0.01, 0.05, 0.2, 0.8):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    try:
+        os.replace(temporary, path)
+    except PermissionError as error:
+        raise StorageError(
+            f"{path} was not saved: it is in use by another program or read-only"
+        ) from error
 
 
 def _validate(

@@ -103,6 +103,10 @@ uniform, and plain text spread over several lines is joined into one. Use `>` or
 `|` for longer texts. The rare `%YAML` line, and anything after a `...` line, is
 not kept.
 
+A comment belongs to an objective when it stands directly above it, or is indented
+deeper than its dash. It moves and disappears together with that objective. An edit
+that cannot be made safely because of an unusual layout is refused.
+
 ### Totals
 
 For every objective the engine calculates:
@@ -126,6 +130,8 @@ service.py          Operations: add, edit, move, remove, complete, ...
         +-- rollup.py       Totals for the tree
         +-- validation.py   Errors and warnings
         +-- storage.py      Finds, loads and saves the YAML documents
+        +-- editing.py      Changes objectives without disturbing the rest
+        +-- yaml_text.py    Converts between YAML text and data
         |
 models/             Objective, Hours, Project, Settings
 ```
@@ -169,14 +175,15 @@ for a document that breaks it.
 *Done when* loading and saving an unchanged document keeps its comments, field
 order and values, and a failed save leaves the original intact.
 
-### 3. Totals
+### 3. Totals (done)
 
-- Hours and completion for every level of the tree.
+- Hours and completion for every level of the tree, and for the project as a
+  whole.
 
 *Done when* totals are correct for a tree of at least three levels, including
 completed leaves, overspent leaves and leaves without an estimate.
 
-### 4. Operations
+### 4. Operations (done)
 
 - Create a project.
 - Add, edit, move and remove an objective.
@@ -187,6 +194,7 @@ completed leaves, overspent leaves and leaves without an estimate.
   - the first child added below a leaf turns it into a parent. Its estimate is
     dropped and reported. If it has spent hours or is completed, the operation is
     refused, so that this information is not lost silently.
+- New and moved objectives come last below their parent.
 
 *Done when* every operation changes only the intended part of the file.
 
