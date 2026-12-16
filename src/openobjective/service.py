@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import Any, TypedDict
 
 from .editing import DocumentEditor, EditError
-from .ids import next_id
+from .ids import new_id
 from .models import Objective, Project
 from .storage import DataRepository, ObjectivesFile
 from .validation import validate_project
@@ -41,12 +41,10 @@ class ObjectiveService:
         self.repository = repository
 
     def create_project(
-        self, name: str, title: str, id_prefix: str, description: str = ""
+        self, name: str, title: str, description: str = ""
     ) -> Project:
         """Create a project in a folder with the given name."""
-        project = validate_project(
-            {"name": title, "id_prefix": id_prefix, "description": description}
-        ).value
+        project = validate_project({"name": title, "description": description}).value
         self.repository.create_project(name, project)
         return project
 
@@ -56,9 +54,9 @@ class ObjectiveService:
         """Add an objective below a parent, or as a root objective."""
         file, editor = self._open(project)
         dropped = self._prepare_parent(file, editor, parent_id)
-        new_id = next_id(file.data, file.id_prefix)
-        editor.add(_new_objective(new_id, fields), parent_id)
-        return self._save(file, editor, Change(new_id, file, dropped))
+        objective_id = new_id()
+        editor.add(_new_objective(objective_id, fields), parent_id)
+        return self._save(file, editor, Change(objective_id, file, dropped))
 
     def edit_objective(
         self, project: str, objective_id: str, fields: ObjectiveFields
@@ -201,11 +199,11 @@ def _cleaned(fields: ObjectiveFields) -> dict[str, Any]:
     return {field: clean(value) for field, value in fields.items()}
 
 
-def _new_objective(new_id: str, fields: ObjectiveFields) -> dict[str, Any]:
+def _new_objective(objective_id: str, fields: ObjectiveFields) -> dict[str, Any]:
     """The fields of a new objective in the order of the model."""
     given = _cleaned(fields)
     hours = {key: given.pop(key) for key in ("estimated", "spent") if key in given}
-    given |= {"id": new_id, "hours": hours}
+    given |= {"id": objective_id, "hours": hours}
     order = Objective.__pydantic_fields__
     return {key: given[key] for key in order if given.get(key)}
 

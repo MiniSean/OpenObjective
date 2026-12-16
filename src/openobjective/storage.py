@@ -12,7 +12,7 @@ from typing import TypeVar
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import MarkedYAMLError, YAMLError
 
-from .ids import assign_ids
+from .ids import assign_missing_ids
 from .models import ObjectivesDocument, Project, Settings
 from .models.base import Model
 from .validation import (
@@ -43,7 +43,6 @@ class ObjectivesFile:
     """The objectives of one project, as loaded from its file."""
 
     project_name: str
-    id_prefix: str
     data: CommentedMap
     """The document with its comments and layout. Edit this, then save."""
     document: ObjectivesDocument
@@ -57,7 +56,7 @@ def find_data_folder(option: str, environment: Mapping[str, str]) -> Path:
     """Choose the data folder: the given option, the environment, or here."""
     folder = Path(option or environment.get(DATA_FOLDER_VARIABLE, "") or Path.cwd())
     if not (folder / "projects").is_dir():
-        raise StorageError(f"{folder} is not a data folder: it has no 'projects' folder")
+        raise StorageError(f"{folder} has no 'projects' folder")
     return folder
 
 
@@ -115,21 +114,17 @@ class DataRepository:
 
     def save_objectives(self, file: ObjectivesFile) -> None:
         """Save the edited `data`. Raises InvalidDataError if it has errors."""
-        validate_objectives(file.data, file.id_prefix)
+        validate_objectives(file.data)
         _write(self._objectives_path(file.project_name), file.data)
 
     def _read_objectives(self, name: str) -> ObjectivesFile:
-        id_prefix = self.load_project(name).id_prefix
         path = self._objectives_path(name)
         data = _read(path)
-        assigned_ids = assign_ids(data, id_prefix)
-        validated = _validate(
-            path, data, lambda data: validate_objectives(data, id_prefix)
-        )
+        assigned_ids = assign_missing_ids(data)
+        validated = _validate(path, data, validate_objectives)
         assert isinstance(data, CommentedMap)  # Anything else fails validation.
         return ObjectivesFile(
             name,
-            id_prefix,
             data,
             validated.value,
             validated.warnings,

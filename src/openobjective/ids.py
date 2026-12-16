@@ -1,41 +1,42 @@
-"""Assigns ids to objectives, so that users never have to."""
+"""Gives every objective an id.
 
-import re
+An id points at one objective, and keeps doing so when its title or place in the
+tree changes. That is its only purpose, so it has no meaning of its own: nothing
+may be read from it. Being random, it can be made without knowing about other
+objectives, projects, branches or objectives that were removed before.
+"""
+
+import secrets
 from collections.abc import Iterator
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap
 
+_LETTERS = "abcdefghjkmnpqrstuvwxyz"  # Without i, l and o, which look like digits.
+_DIGITS = "23456789"
 
-def assign_ids(data: object, id_prefix: str) -> list[str]:
-    """Give every objective without an id the next free one, in document order.
+
+def new_id() -> str:
+    """Make a new id. It starts with a letter, so YAML never reads it as a number."""
+    rest = (secrets.choice(_LETTERS + _DIGITS) for _ in range(7))
+    return secrets.choice(_LETTERS) + "".join(rest)
+
+
+def assign_missing_ids(data: object) -> list[str]:
+    """Give every objective without an id a new one, and return the new ids.
 
     Works on the document as read from file, before validation, and changes it in
-    place. Anything malformed is left for validation to report. Returns the new ids.
+    place. Anything malformed is left for validation to report.
     """
-    number = _highest_number(data, id_prefix)
     assigned: list[str] = []
     for node in _walk(data):
         if node.get("id") in (None, ""):
-            number += 1
-            new_id = f"{id_prefix}-{number}"
+            assigned.append(new_id())
             if isinstance(node, CommentedMap) and "id" not in node:
-                node.insert(0, "id", new_id)  # First field, where people look for it.
+                node.insert(0, "id", assigned[-1])  # People look for it first.
             else:
-                node["id"] = new_id
-            assigned.append(new_id)
+                node["id"] = assigned[-1]
     return assigned
-
-
-def next_id(data: object, id_prefix: str) -> str:
-    """The id for the next new objective."""
-    return f"{id_prefix}-{_highest_number(data, id_prefix) + 1}"
-
-
-def _highest_number(data: object, id_prefix: str) -> int:
-    pattern = re.compile(rf"{re.escape(id_prefix)}-([1-9][0-9]*)")
-    matches = (pattern.fullmatch(str(node.get("id"))) for node in _walk(data))
-    return max((int(match[1]) for match in matches if match), default=0)
 
 
 def _walk(data: object) -> Iterator[dict[Any, Any]]:

@@ -35,9 +35,10 @@ class Objective(Model):
 
     model_config = ConfigDict(json_schema_extra=_id_not_required)
 
-    id: str = Field(pattern=r"^[A-Z][A-Z0-9]*-[1-9][0-9]*$")
-    """Unique id, such as EX-1. Assigned by the engine: leave it out when adding an
-    objective and never change it afterwards."""
+    id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]*$")
+    """Unique id that points at this objective and has no other meaning. Assigned by
+    the engine: leave it out when adding an objective and never change it afterwards.
+    """
 
     title: Text
     """Short name."""
