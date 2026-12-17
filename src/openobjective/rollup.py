@@ -68,9 +68,10 @@ def _sum(parts: Iterable[Totals]) -> Totals:
     total = Totals()
     for part in parts:
         total = Totals(
-            estimated=total.estimated + part.estimated,
-            spent=total.spent + part.spent,
-            remaining=total.remaining + part.remaining,
+            # Rounding removes noise such as 0.1 + 0.2 = 0.30000000000000004.
+            estimated=round(total.estimated + part.estimated, 6),
+            spent=round(total.spent + part.spent, 6),
+            remaining=round(total.remaining + part.remaining, 6),
             leaves=total.leaves + part.leaves,
             completed_leaves=total.completed_leaves + part.completed_leaves,
             unestimated_leaves=total.unestimated_leaves + part.unestimated_leaves,

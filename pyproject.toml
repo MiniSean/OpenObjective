@@ -12,6 +12,9 @@ license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = ["pydantic>=2.10", "ruamel.yaml>=0.18"]
 
+[project.scripts]
+openobjective = "openobjective.interfaces.cli:run"
+
 [project.optional-dependencies]
 dev = ["pytest"]
 

@@ -199,7 +199,7 @@ completed leaves, overspent leaves and leaves without an estimate.
 
 *Done when* every operation changes only the intended part of the file.
 
-### 5. Command-line interface
+### 5. Command-line interface (done)
 
 | Command | Purpose |
 | --- | --- |
@@ -213,6 +213,10 @@ completed leaves, overspent leaves and leaves without an estimate.
 
 The first characters of an id are enough when only one objective matches. Titles
 are shown next to ids everywhere.
+
+Every command uses the project given with `--project`, else `default_project` in
+the settings, else the only project there is. `validate` checks all projects unless
+one is given.
 
 `show` and `validate` accept `--json` for use by scripts and LLMs. `validate`
 returns a non-zero exit code when there are errors.

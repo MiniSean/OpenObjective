@@ -93,7 +93,7 @@ def test_add_below_a_parent(service):
         hours:
           estimated: 3
 """
-    assert change.objective_id == "new"
+    assert change.objective.id == "new"
     assert read(service) == START + TWO + "\n" + THREE + new + "\n" + FOUR + END
 
 
@@ -137,10 +137,10 @@ def test_remove_takes_only_its_own_comments(service):
 
 
 def test_complete_and_reopen(service):
-    service.complete("example", "two")
+    service.set_completed("example", "two", True)
     assert read(service) == OBJECTIVES.replace("completed: false", "completed: true")
 
-    service.reopen("example", "two")
+    service.set_completed("example", "two", False)
     assert read(service) == OBJECTIVES
 
 
@@ -160,8 +160,8 @@ def test_spent_hours_are_added_without_rounding_noise(service):
         ("edit_objective", ("two", {"id": "other"}), EditError),
         ("move_objective", ("one", "three"), EditError),  # below itself
         ("remove_objective", ("one",), EditError),  # has children, not confirmed
-        ("complete", ("one",), EditError),  # a parent
-        ("complete", ("unknown",), EditError),
+        ("set_completed", ("one", True), EditError),  # a parent
+        ("set_completed", ("unknown", True), EditError),
         ("add_spent_hours", ("one", 1), EditError),  # a parent
         ("add_spent_hours", ("two", -1), EditError),
     ],
