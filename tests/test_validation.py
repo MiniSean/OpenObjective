@@ -1,4 +1,5 @@
 import copy
+from datetime import date
 from typing import get_args
 
 import pytest
@@ -7,13 +8,16 @@ from openobjective.models import (
     Hours,
     Objective,
     ObjectivesDocument,
+    Period,
     Project,
+    Schedule,
     Settings,
 )
 from openobjective.validation import (
     InvalidDataError,
     validate_objectives,
     validate_project,
+    validate_schedule,
 )
 
 COMPLETE = {
@@ -95,6 +99,29 @@ def test_parent_has_no_own_hours_or_completion(document, parent):
     assert errors_in(document) == [("parent", "hours"), ("parent", "completed")]
 
 
+def test_only_a_root_objective_can_be_a_side_objective(document, parent, leaf):
+    parent["side"] = leaf["side"] = True
+
+    assert errors_in(document) == [("leaf", "side")]
+
+
+@pytest.mark.parametrize("needed", ["unknown", "leaf", "parent"])
+def test_dependency_on_nothing_or_on_its_own_branch_is_an_error(document, leaf, needed):
+    leaf["depends_on"] = [needed]
+
+    assert errors_in(document) == [("leaf", "depends_on")]
+
+
+def test_circle_of_dependencies_through_a_parent_is_an_error(document, parent, leaf):
+    other = leaf | {"id": "other"}
+    document["objectives"].append(other)
+    parent["depends_on"] = ["other"]
+    validate_objectives(document)  # Not a circle yet.
+
+    other["depends_on"] = ["leaf"]
+    assert errors_in(document) == [("leaf", "depends_on")]
+
+
 def test_unfinished_objectives_give_warnings(document, parent):
     del parent["specific"]
     parent["children"] = [{"id": "leaf", "title": "Idea", "relevant": None}]
@@ -114,16 +141,32 @@ def test_project_needs_a_name():
         validate_project({"description": "No name"})
 
 
-def test_only_the_default_project_may_be_none():
+def test_schedule_needs_days_in_order():
+    def wrong_fields(**fields):
+        with pytest.raises(InvalidDataError) as error:
+            validate_schedule({"start": date(2026, 3, 2), "hours_per_week": 10} | fields)
+        return [problem.field for problem in error.value.problems]
+
+    def period(first, last):
+        return {"first_day": date(2026, 3, first), "last_day": date(2026, 3, last)}
+
+    assert wrong_fields(start="2 March", hours_per_week=0) == ["start", "hours_per_week"]
+    assert wrong_fields(target_end=date(2026, 3, 1)) == ["target_end"]
+    assert wrong_fields(periods=[period(9, 6)]) == ["periods.1.last_day"]
+    assert wrong_fields(periods=[period(9, 13), period(4, 9)]) == ["periods.1"]
+
+
+def test_only_these_fields_may_be_none():
     """Optional values spread type errors; extend this only with good reason."""
+    models = (Hours, Objective, ObjectivesDocument, Period, Project, Schedule, Settings)
     optional = [
         (model.__name__, name)
-        for model in (Hours, Objective, ObjectivesDocument, Project, Settings)
+        for model in models
         for name, field in model.model_fields.items()
         if type(None) in get_args(field.annotation)
     ]
 
-    assert optional == [("Settings", "default_project")]
+    assert optional == [("Schedule", "target_end"), ("Settings", "default_project")]
 
 
 def test_schema_tells_authors_what_to_write():

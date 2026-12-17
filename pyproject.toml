@@ -16,7 +16,16 @@ dependencies = ["pydantic>=2.10", "ruamel.yaml>=0.18"]
 openobjective = "openobjective.interfaces.cli:run"
 
 [project.optional-dependencies]
-dev = ["pytest"]
+report = ["reportlab>=4.2"]
+dev = ["openobjective[report]", "pypdf", "pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = "reportlab.*"
+ignore_missing_imports = true

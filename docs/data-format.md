@@ -6,6 +6,7 @@ The data repository looks like this:
 config/settings.yaml               Personal settings, such as the default project
 projects/<project>/project.yaml    Project configuration
 projects/<project>/objectives.yaml Objectives of that project
+projects/<project>/schedule.yaml   Optional: when that project is worked on
 ```
 
 `project.yaml`:
@@ -47,14 +48,18 @@ stored, only read from the structure.
 | --- | --- | --- |
 | `id` | Assigned by the engine | Assigned by the engine |
 | `title` | Required | Required |
+| `side` | Optional, only on a root objective | Optional, only on a root objective |
 | `specific` | Expected | Expected |
 | `measurable` | Expected, one or more targets | Optional; if absent, the completion of its children |
 | `achievable` | Expected | Optional; if absent, follows from its children |
 | `relevant` | Expected | Optional; if absent, follows from its children |
+| `depends_on` | Optional | Optional, holds for all leaves below it |
 | `hours` | `estimated` expected, 0 means not estimated yet; `spent` defaults to 0 | Not allowed, always the sum of its children |
 | `completed` | Set by the user, defaults to `false` | Not allowed, true when all children are completed |
+| `result` | Optional | Optional |
 
-What belongs in each SMART field is described once, in
+What belongs in each field, and how to write objectives for research with an
+uncertain outcome, is described once, in
 [objective.py](../src/openobjective/models/objective.py). These descriptions are
 part of the JSON Schema, so editors and LLMs see the same text.
 
@@ -62,8 +67,8 @@ Problems come in two levels:
 
 - **Errors** mean the document is broken: invalid YAML, unknown fields, values of
   the wrong type, a missing title, malformed or duplicate ids, negative
-  hours, or `hours`/`completed` on a parent. The engine refuses to save a
-  document with errors.
+  hours, `hours`/`completed` on a parent, `side` below a root objective, or a wrong
+  dependency. The engine refuses to save a document with errors.
 - **Warnings** mean an objective is unfinished: an *expected* field is missing.
   Saving is allowed, so a tree can be written top-down and filled in later.
 
@@ -77,6 +82,58 @@ hand leaves the id out. The first command that loads the document adds one, save
 that and reports it. With billions of possible ids, two objectives never get the same
 one in practice, not even across projects and branches or after a removal. Nothing has
 to be counted or remembered for that.
+
+## Dependencies and side objectives
+
+```yaml
+objectives:
+  - id: k7m2qx9d
+    title: Build the prototype
+  - id: b4tn8wej
+    title: Measure the battery life
+    depends_on: [k7m2qx9d]
+  - id: p6wz3kfd
+    title: Compare other battery suppliers
+    side: true
+```
+
+`depends_on` lists the ids of objectives in the same project that have to be completed
+first. Depending on a parent means depending on all leaves below it. These are errors: an
+unknown id, the objective itself, one above or below it, and objectives that wait for each
+other in a circle. An objective that others depend on cannot be removed with a command.
+
+`side` marks a root objective that is part of the project but not needed for its main
+goal. Its children need no flag. A child itself cannot be a side objective, because a
+parent needs all its children. The hours of side objectives count in the totals of the
+project and are also shown separately.
+
+## Schedule
+
+`schedule.yaml` turns hours into dates for the [report](commands.md#report). Objectives
+never have dates, because these depend on when someone works.
+
+```yaml
+start: 2026-03-02
+hours_per_week: 10
+target_end: 2026-04-30
+periods:
+  - first_day: 2026-03-18
+    last_day: 2026-03-20
+    title: Conference
+```
+
+| Field | Meaning |
+| --- | --- |
+| `start` | Required. First day of the project |
+| `hours_per_week` | Required. Focused hours for this project only, spread over Monday to Friday |
+| `target_end` | Optional. The report says how many hours per week are needed to reach it |
+| `periods` | Optional. Holidays and weeks with other hours, which may not overlap |
+| `hours_per_week` of a period | 0 if absent: no work at all |
+
+Objectives are planned one after the other, in the order of the file. An objective waits
+for what it depends on, work in progress goes first, and side objectives go last. To
+change the order, move objectives in the file. The days of completed work are not known,
+so its hours are spread evenly between the start and the date of the report.
 
 ## Layout
 

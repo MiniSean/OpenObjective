@@ -32,6 +32,9 @@ Every objective gets a random id, such as `k7m2qx9d`. Its first characters are
 enough in a command, as long as no other id starts with them. All commands are
 described in [docs/commands.md](docs/commands.md).
 
+`openobjective report` makes a PDF with an overview, a planning and all descriptions.
+It needs `pip install "openobjective[report]"`.
+
 You can also edit `projects/<project>/objectives.yaml` by hand. Leave out the id
 of a new objective, and run `openobjective validate` afterwards. The format is
 described in [docs/data-format.md](docs/data-format.md).
@@ -47,6 +50,7 @@ Keep your objectives in a private repository of their own:
 3. Create a project with `openobjective project add`.
 4. Optionally choose a default project in `config/settings.yaml`:
    `default_project: thesis`.
+5. Add `reports/` to `.gitignore`. Reports can always be made again.
 
 ## Two repositories
 
@@ -63,6 +67,7 @@ Never commit personal objectives or configuration to this repository.
 docs/                        Documentation
 src/openobjective/models/      Data structures
 src/openobjective/interfaces/  Ways to interact with the engine
+src/openobjective/report/      Contents and layout of the PDF report
 src/openobjective/templates/   Templates for data repositories
 tests/                       Tests
 ```
@@ -78,4 +83,5 @@ pytest
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](LICENSE). The report uses the DejaVu fonts, which have
+[their own free licence](src/openobjective/report/pdf/fonts/LICENSE_DEJAVU).

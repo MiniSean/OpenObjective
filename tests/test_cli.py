@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from pypdf import PdfReader
 
 from openobjective.interfaces.cli import main
 
@@ -59,6 +60,66 @@ def test_show_as_json(run):
     assert project["objectives"] == [parent]
     assert "hours" not in parent  # A parent only has totals.
     assert parent["children"][0]["hours"] == {"estimated": 8, "spent": 0}
+
+
+def test_result_is_shown_once_there_is_one(run):
+    run("project", "add", "thesis", "My thesis")
+    run("add", "Determine whether the coating reduces wear", "--estimated", "8")
+    assert "Result:" not in run("show", "aaa")
+    assert ", result:" not in run("validate")
+
+    run("edit", "aaa", "--result", "No: wear is equal within the error")
+    run("complete", "aaa")
+    assert run("show", "aaa").endswith(
+        "\nResult:\n  No: wear is equal within the error\n"
+    )
+
+
+def test_dependencies_and_side_objectives(run):
+    run("project", "add", "thesis", "My thesis")
+    run("add", "Draft methods", "--estimated", "8")
+    run("add", "Make figures", "--depends-on", "aa", "--estimated", "4")
+    run("add", "Compare fonts", "--side", "--estimated", "2")
+
+    assert "\nNeeds:\n  aaa Draft methods\n" in run("show", "abb")
+    assert "\nNeeded by:\n  abb Make figures\n" in run("show", "aaa")
+    assert run("show").startswith(
+        "My thesis (0 of 14 h spent, 14 h left, 0 of 3 completed; "
+        "2 h left on side objectives)\n"
+    )
+    assert "needed by abb 'Make figures'" in run("remove", "aaa", status=1)
+
+    run("edit", "abb", "--depends-on", "")
+    run("edit", "bbb", "--no-side")
+    run("remove", "aaa")
+    assert "side" not in run("show")
+
+
+def test_report(run, tmp_path):
+    run("project", "add", "thesis", "My thesis")
+    run("add", "Draft methods", "--estimated", "8", "--measurable", "σ → 0")
+    run("add", "Make figures", "--estimated", "2")
+    run("complete", "abb")
+
+    def pages():
+        assert run("report", "--date", "2026-03-02").startswith("Saved ")
+        reader = PdfReader(tmp_path / "reports" / "thesis-2026-03-02.pdf")
+        return [page.extract_text() for page in reader.pages]
+
+    overview, descriptions = pages()
+    assert "1 of 2 objectives completed." in overview
+    assert "Completed objectives" in descriptions
+    assert "σ → 0" in descriptions
+
+    schedule = tmp_path / "projects" / "thesis" / "schedule.yaml"
+    schedule.write_text("start: 2026-03-02\nhours_per_week: 10\n", encoding="utf-8")
+    overview, planning, descriptions = pages()
+    assert "planned to end on 5 March 2026" in overview
+    assert "Planning, 2 March 2026 to 17 July 2026" in planning
+    assert "planned 2 March to 5 March 2026" in descriptions
+
+    schedule.write_text("start: 2026-03-02\n", encoding="utf-8")
+    assert "hours_per_week" in run("validate", status=1)
 
 
 def test_first_characters_of_an_id_are_enough_if_unique(run):
