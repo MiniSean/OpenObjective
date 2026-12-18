@@ -47,10 +47,14 @@ Keep your objectives in a private repository of their own:
 2. Copy [AGENTS.md](src/openobjective/templates/AGENTS.md) into it. It tells LLMs how
    to work with the objectives. For Claude Code, add a `CLAUDE.md` with the line
    `@AGENTS.md`.
-3. Create a project with `openobjective project add`.
-4. Optionally choose a default project in `config/settings.yaml`:
+3. Copy the folder [skills/objective-interview](src/openobjective/templates/skills/objective-interview)
+   to `.claude/skills/objective-interview` in it. This skill tells an LLM how to
+   interview you when you plan or restructure a project: which questions to ask, in
+   which order, and how to write and check the result.
+4. Create a project with `openobjective project add`.
+5. Optionally choose a default project in `config/settings.yaml`:
    `default_project: thesis`.
-5. Add `reports/` to `.gitignore`. Reports can always be made again.
+6. Add `reports/` to `.gitignore`. Reports can always be made again.
 
 ## Two repositories
 

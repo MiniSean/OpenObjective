@@ -23,6 +23,10 @@ projects/<project>/schedule.yaml    Optional: start, hours per week and holidays
 
 Add `--project <project>` when the objective does not belong to the default project.
 
+To plan several objectives with the user, such as a new project, the next phase or a new
+structure, follow `.claude/skills/objective-interview/SKILL.md`: it says which questions to
+ask, in which order, and how to write and check the result.
+
 ## Rules
 
 - **Ids:** leave the `id` out of a new objective. `openobjective validate` writes one
