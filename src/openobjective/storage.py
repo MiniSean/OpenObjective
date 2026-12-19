@@ -43,6 +43,7 @@ class ObjectivesFile:
     """The objectives of one project, as loaded from its file."""
 
     project_name: str
+    path: Path
     data: CommentedMap
     """The document with its comments and layout. Edit this, then save."""
     document: ObjectivesDocument
@@ -115,24 +116,22 @@ class DataRepository:
     def save_objectives(self, file: ObjectivesFile) -> None:
         """Save the edited `data`. Raises InvalidDataError if it has errors."""
         validate_objectives(file.data)
-        _write(self._objectives_path(file.project_name), file.data)
+        _write(file.path, file.data)
 
     def _read_objectives(self, name: str) -> ObjectivesFile:
-        path = self._objectives_path(name)
+        path = self._project_folder(name) / "objectives.yaml"
         data = _read(path)
         assigned_ids = assign_missing_ids(data)
         validated = _validate(path, data, validate_objectives)
         assert isinstance(data, CommentedMap)  # Anything else fails validation.
         return ObjectivesFile(
             name,
+            path,
             data,
             validated.value,
             validated.warnings,
             tuple(assigned_ids),
         )
-
-    def _objectives_path(self, name: str) -> Path:
-        return self._project_folder(name) / "objectives.yaml"
 
     def _project_folder(self, name: str) -> Path:
         names = self.project_names()

@@ -36,8 +36,9 @@ class Problem:
     location: Location
     """Keys and list positions leading to the problem in the document."""
     objective: str = ""
-    """Id of the objective, or its title or position if it has no usable id. Empty
-    if the problem is not about an objective."""
+    """Id of the objective, or its position if it has no usable id. Empty if the
+    problem is not about an objective."""
+    title: str = ""
     field: str = ""
     """Field with the problem. Empty if it is about the whole."""
     line: int = 0
@@ -45,7 +46,8 @@ class Problem:
 
     def __str__(self) -> str:
         line = f"line {self.line}" if self.line else ""
-        where = ", ".join(part for part in (line, self.objective, self.field) if part)
+        name = f"{self.objective} '{self.title}'" if self.title else self.objective
+        where = ", ".join(part for part in (line, name, self.field) if part)
         return f"{self.severity}: {where + ': ' if where else ''}{self.message}"
 
 
@@ -151,7 +153,12 @@ def _problem(
     field: str,
 ) -> Problem:
     return Problem(
-        severity, message, (*location, *field.split(".")), objective.id, field
+        severity,
+        message,
+        (*location, *field.split(".")),
+        objective.id,
+        objective.title,
+        field,
     )
 
 
@@ -171,7 +178,7 @@ def _from_pydantic(
     kind: str, message: str, location: Location, data: object
 ) -> Problem:
     """Translate a pydantic error, finding the objective it is about in the data."""
-    objective = ""
+    objective = title = ""
     field_start = 0
     positions: list[str] = []
     node = data
@@ -183,13 +190,15 @@ def _from_pydantic(
         in_tree = depth > 0 and location[depth - 1] in ("objectives", "children")
         if in_tree and isinstance(key, int):
             positions.append(str(key + 1))
-            objective = _label(node, positions)
+            objective = _text(node, "id") or f"objective {'.'.join(positions)}"
+            title = _text(node, "title")
             field_start = depth + 1
     return Problem(
         Severity.ERROR,
         _MESSAGES.get(kind, message),
         location,
         objective,
+        title,
         _field_name(location[field_start:]),
     )
 
@@ -202,10 +211,6 @@ def _field_name(keys: Location) -> str:
     return ".".join((str(keys[0]), *rest))
 
 
-def _label(node: object, positions: list[str]) -> str:
-    if isinstance(node, dict):
-        for key in ("id", "title"):
-            value = node.get(key)
-            if isinstance(value, str) and value.strip():
-                return value
-    return f"objective at position {'.'.join(positions)}"
+def _text(node: object, key: str) -> str:
+    value = node.get(key) if isinstance(node, dict) else ""
+    return value.strip() if isinstance(value, str) else ""
