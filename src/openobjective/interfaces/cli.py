@@ -7,13 +7,21 @@ import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
+from datetime import date
+from pathlib import Path
 from typing import Any, cast
 
 from ..editing import EditError
 from ..models import Objective, ObjectivesDocument
 from ..rollup import ProjectTotals, Totals
 from ..service import Change, ObjectiveFields, ObjectiveService, Overview, find_objective
-from ..storage import DataRepository, ObjectivesFile, StorageError, find_data_folder
+from ..storage import (
+    DataRepository,
+    ObjectivesFile,
+    StorageError,
+    find_data_folder,
+    replace_file,
+)
 from ..validation import InvalidDataError, Severity
 
 
@@ -64,9 +72,13 @@ def _show(options: argparse.Namespace) -> int:
         view = views[0] if options.id else _project_json(overview, views)
         print(json.dumps(view, indent=2))
     elif options.id:
-        _print_details(objectives[0], overview.totals)
+        _print_details(objectives[0], overview)
     else:
-        print(f"{overview.project.name} ({_summary(overview.totals.project)})")
+        summary = _summary(overview.totals.project)
+        if overview.totals.side.leaves:
+            side = f"{overview.totals.side.remaining:g} h left on side objectives"
+            summary = f"{summary}; {side}"
+        print(f"{overview.project.name} ({summary})")
         _print_tree(objectives, overview.totals)
     return 0
 
@@ -134,6 +146,30 @@ def _validate(options: argparse.Namespace) -> int:
         if not found:
             print("No problems found")
     return int(any(f.problem.severity is Severity.ERROR for f in found))
+
+
+def _make_report(options: argparse.Namespace) -> int:
+    try:
+        from ..report.pdf import create_pdf
+    except ModuleNotFoundError as error:
+        if error.name != "reportlab":
+            raise
+        print('Reports need: pip install "openobjective[report]"', file=sys.stderr)
+        return 1
+    service = _service(options)
+    project = service.project_name(options.project)
+    pdf = create_pdf(service.report(project, options.date))
+    path = Path(options.output)
+    if not options.output:
+        folder = service.repository.folder / "reports"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{project}-{options.date}.pdf"
+    replace_file(path, pdf.data)
+    print(f"Saved {path}")
+    if pdf.missing_characters:
+        missing = " ".join(pdf.missing_characters)
+        print(f"The font of the report does not have: {missing}", file=sys.stderr)
+    return 0
 
 
 def _schema(options: argparse.Namespace) -> int:
@@ -225,12 +261,26 @@ def _parser() -> argparse.ArgumentParser:
     command(
         "validate", _validate, "list errors and warnings in all files", project, as_json
     )
+    report = command("report", _make_report, "make a PDF of a project", project)
+    report.add_argument(
+        "--output",
+        default="",
+        metavar="FILE",
+        help="file to save (default: reports/PROJECT-DATE.pdf in the data folder)",
+    )
+    report.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        default=date.today(),
+        metavar="YYYY-MM-DD",
+        help="day from which the hours left are planned (default: today)",
+    )
     command("schema", _schema, "print the JSON Schema of objectives.yaml")
     return parser
 
 
 def _add_field_options(parser: argparse.ArgumentParser) -> None:
-    for name in ("specific", "achievable", "relevant"):
+    for name in ("specific", "achievable", "relevant", "result"):
         parser.add_argument(f"--{name}", default=argparse.SUPPRESS, metavar="TEXT")
     parser.add_argument(
         "--measurable",
@@ -238,6 +288,19 @@ def _add_field_options(parser: argparse.ArgumentParser) -> None:
         default=argparse.SUPPRESS,
         metavar="TARGET",
         help="repeat for more targets; replaces the existing ones",
+    )
+    parser.add_argument(
+        "--depends-on",
+        action="append",
+        default=argparse.SUPPRESS,
+        metavar="ID",
+        help="objective to complete first; repeat for more, replaces the existing ones",
+    )
+    parser.add_argument(
+        "--side",
+        action=argparse.BooleanOptionalAction,
+        default=argparse.SUPPRESS,
+        help="a side objective: not needed for the main goal, only for a root objective",
     )
     for name in ("estimated", "spent"):
         parser.add_argument(
@@ -284,22 +347,31 @@ def _print_tree(
         mark = "x" if total.completed else " "
         print(
             f"{indentation}[{mark}] {objective.id} {objective.title} "
-            f"({_summary(total)})"
+            f"({'side objective, ' if objective.side else ''}{_summary(total)})"
         )
         _print_tree(objective.children, totals, indentation + "    ")
 
 
-def _print_details(objective: Objective, totals: ProjectTotals) -> None:
-    _print_tree([objective], totals)
-    for name in ("specific", "measurable", "achievable", "relevant"):
+def _print_details(objective: Objective, overview: Overview) -> None:
+    _print_tree([objective], overview.totals)
+    for name in ("specific", "measurable", "achievable", "relevant", "result"):
         value = getattr(objective, name)
         if isinstance(value, list):
             value = "\n".join(f"- {target}" for target in value)
-        if not value and not objective.is_leaf:
+        if not value and (name == "result" or not objective.is_leaf):
             continue
         print(f"\n{name.capitalize()}:")
         for line in (value or "(not filled in yet)").split("\n"):
             print(f"  {line}".rstrip())
+
+    objectives = overview.file.document.by_id()
+    needed = [objectives[i] for i in objective.depends_on]
+    waiting = [o for o in objectives.values() if objective.id in o.depends_on]
+    for heading, others in (("Needs", needed), ("Needed by", waiting)):
+        if others:
+            print(f"\n{heading}:")
+            for other in others:
+                print(f"  {other.id} {other.title}")
 
 
 def _summary(totals: Totals) -> str:
@@ -319,6 +391,7 @@ def _project_json(overview: Overview, objectives: list[dict[str, Any]]) -> dict[
         "project": overview.file.project_name,
         **overview.project.model_dump(),
         "totals": _totals_json(overview.totals.project),
+        "side_totals": _totals_json(overview.totals.side),
         "objectives": objectives,
     }
 

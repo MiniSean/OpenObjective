@@ -31,6 +31,8 @@ class Totals:
 class ProjectTotals:
     project: Totals
     """Sum of all root objectives."""
+    side: Totals
+    """The part of it for side objectives."""
     objectives: dict[str, Totals]
     """Totals of every objective by id."""
 
@@ -39,7 +41,8 @@ def calculate_totals(document: ObjectivesDocument) -> ProjectTotals:
     """Calculate the totals of every objective in a validated document."""
     by_id: dict[str, Totals] = {}
     roots = [_calculate(objective, by_id) for objective in document.objectives]
-    return ProjectTotals(_sum(roots), by_id)
+    side = [by_id[objective.id] for objective in document.objectives if objective.side]
+    return ProjectTotals(_sum(roots), _sum(side), by_id)
 
 
 def _calculate(objective: Objective, by_id: dict[str, Totals]) -> Totals:

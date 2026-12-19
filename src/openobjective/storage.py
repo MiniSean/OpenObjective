@@ -13,7 +13,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import MarkedYAMLError, YAMLError
 
 from .ids import assign_missing_ids
-from .models import ObjectivesDocument, Project, Settings
+from .models import ObjectivesDocument, Project, Schedule, Settings
 from .models.base import Model
 from .validation import (
     InvalidDataError,
@@ -23,6 +23,7 @@ from .validation import (
     Validated,
     validate_objectives,
     validate_project,
+    validate_schedule,
     validate_settings,
 )
 from .yaml_text import format_yaml, list_offset, parse_yaml
@@ -101,6 +102,13 @@ class DataRepository:
         path = self._project_folder(name) / "project.yaml"
         return _validate(path, _read(path), validate_project).value
 
+    def load_schedule(self, name: str) -> Schedule | None:
+        """Load the schedule of a project. None if it has no schedule file."""
+        path = self._project_folder(name) / "schedule.yaml"
+        if not path.is_file():
+            return None
+        return _validate(path, _read(path), validate_schedule).value
+
     def load_objectives(self, name: str) -> ObjectivesFile:
         """Load the objectives of a project.
 
@@ -157,17 +165,22 @@ def _read(path: Path) -> object:
 
 
 def _write(path: Path, data: CommentedMap) -> None:
-    """Replace a YAML file in one step, so that it is never half written."""
+    """Save a YAML file, making sure that it still holds the same data."""
     text = format_yaml(data, list_offset(data))
     if parse_yaml(text) != data:
         raise StorageError(f"{path} was not saved: its data would have been changed")
 
+    replace_file(path, text.encode("utf-8"))
+
+
+def replace_file(path: Path, contents: bytes) -> None:
+    """Write a file in one step, so that it is never half written."""
     descriptor, temporary = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
-        with open(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(text)
+        with open(descriptor, "wb") as stream:
+            stream.write(contents)
             stream.flush()
             os.fsync(stream.fileno())
         _replace(temporary, path)

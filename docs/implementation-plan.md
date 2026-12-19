@@ -134,6 +134,11 @@ the CLI.
 *Done when* an LLM that has only the data repository can add a valid objective,
 checked with `openobjective validate`.
 
+## Added after the first version
+
+- `result`: an optional text for what came out of an objective. Research objectives
+  can end with any answer, which is worth keeping next to the question.
+
 ## Not in the first version
 
 - Frontend and web API.

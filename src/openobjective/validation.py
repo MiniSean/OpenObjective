@@ -11,7 +11,8 @@ from typing import Generic, TypeVar
 
 from pydantic import ValidationError
 
-from .models import Objective, ObjectivesDocument, Project, Settings
+from .dependencies import find_circle, leaf_needs
+from .models import Objective, ObjectivesDocument, Project, Schedule, Settings
 from .models.base import Model
 
 M = TypeVar("M", bound=Model)
@@ -21,6 +22,7 @@ _MESSAGES = {
     "missing": "Required field is missing",
     "extra_forbidden": "Unknown field",
     "model_type": "Should be a set of named fields",
+    "date_type": "Should be a date, such as 2026-03-31",
 }
 
 
@@ -80,6 +82,31 @@ def validate_settings(data: object) -> Validated[Settings]:
     return Validated(_parse(Settings, data))
 
 
+def validate_schedule(data: object) -> Validated[Schedule]:
+    """Check a schedule. Raises InvalidDataError if it has errors."""
+    schedule = _parse(Schedule, data)
+    problems: list[Problem] = []
+
+    def error(message: str, *location: str | int) -> None:
+        field = _field_name(location)
+        problems.append(Problem(Severity.ERROR, message, location, field=field))
+
+    if schedule.target_end and schedule.target_end < schedule.start:
+        error("Is before the start of the project", "target_end")
+    for index, period in enumerate(schedule.periods):
+        if period.last_day < period.first_day:
+            error("Is before the first day", "periods", index, "last_day")
+        elif any(
+            other is not period
+            and other.first_day <= period.first_day <= other.last_day
+            for other in schedule.periods
+        ):
+            error("Overlaps with another period", "periods", index)
+    if problems:
+        raise InvalidDataError(problems)
+    return Validated(schedule)
+
+
 def validate_objectives(data: object) -> Validated[ObjectivesDocument]:
     """Check an objectives document. Raises InvalidDataError if it has errors.
 
@@ -103,12 +130,60 @@ def validate_objectives(data: object) -> Validated[ObjectivesDocument]:
                 )
             )
         titles_by_id.setdefault(objective.id, objective.title)
+        problems.extend(_check_side(objective, location))
         problems.extend(_check_parent(objective, location))
         problems.extend(_check_unfinished(objective, location))
 
+    problems.extend(_check_dependencies(document))
     if any(problem.severity is Severity.ERROR for problem in problems):
         raise InvalidDataError(problems)
     return Validated(document, tuple(problems))
+
+
+def _check_side(objective: Objective, location: Location) -> Iterator[Problem]:
+    if objective.side and len(location) > 2:
+        message = "Only a root objective can be a side objective; its parent needs it"
+        yield _problem(Severity.ERROR, message, objective, location, "side")
+
+
+def _check_dependencies(document: ObjectivesDocument) -> Iterator[Problem]:
+    objectives = document.by_id()
+    locations = {o.id: place for o, place in _walk(document.objectives, ("objectives",))}
+
+    def error(objective: Objective, message: str) -> Problem:
+        place = locations[objective.id]
+        return _problem(Severity.ERROR, message, objective, place, "depends_on")
+
+    wrong = False
+    for *above, objective in document.paths():
+        below = {o.id for o in _all_below(objective)}
+        for needed in objective.depends_on:
+            if needed not in objectives:
+                message = f"There is no objective '{needed}' in this project"
+            elif needed == objective.id:
+                message = "An objective cannot depend on itself"
+            elif needed in below or needed in {o.id for o in above}:
+                message = (
+                    f"Cannot depend on {needed} '{objectives[needed].title}', "
+                    "which is above or below it"
+                )
+            else:
+                continue
+            wrong = True
+            yield error(objective, message)
+    if wrong:
+        return
+
+    circle = [objectives[leaf] for leaf in find_circle(leaf_needs(document))]
+    if circle:
+        names = " needs ".join(f"{o.id} '{o.title}'" for o in (*circle, circle[0]))
+        yield error(circle[0], f"These wait for each other: {names}")
+
+
+def _all_below(objective: Objective) -> Iterator[Objective]:
+    for child in objective.children:
+        yield child
+        yield from _all_below(child)
 
 
 def _check_parent(objective: Objective, location: Location) -> Iterator[Problem]:

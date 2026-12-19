@@ -6,12 +6,14 @@ objective id is asked for, its first characters are enough if no other id has th
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import partial
 from typing import Any, TypedDict
 
 from .editing import DocumentEditor, EditError
 from .ids import new_id
 from .models import Objective, ObjectivesDocument, Project
+from .report.content import Report, make_report
 from .rollup import ProjectTotals, calculate_totals
 from .storage import DataRepository, ObjectivesFile, StorageError
 from .validation import InvalidDataError, Problem, validate_project
@@ -24,12 +26,15 @@ class ObjectiveFields(TypedDict, total=False):
     """
 
     title: str
+    side: bool
     specific: str
     measurable: list[str]
     achievable: str
     relevant: str
+    depends_on: list[str]
     estimated: float
     spent: float
+    result: str
 
 
 @dataclass(frozen=True)
@@ -88,10 +93,21 @@ class ObjectiveService:
         return {name: self.repository.load_project(name) for name in names}
 
     def overview(self, project: str = "") -> Overview:
-        name = self._project_name(project)
+        name = self.project_name(project)
         file = self.repository.load_objectives(name)
         totals = calculate_totals(file.document)
         return Overview(self.repository.load_project(name), file, totals)
+
+    def report(self, project: str, today: date) -> Report:
+        """Everything that a report of a project shows on a certain day."""
+        overview = self.overview(project)
+        return make_report(
+            overview.project.name,
+            overview.file.document,
+            overview.totals,
+            self.repository.load_schedule(overview.file.project_name),
+            today,
+        )
 
     def check(self, project: str = "") -> Check:
         """Check one project, or everything in the data folder if ''."""
@@ -101,6 +117,7 @@ class ObjectiveService:
         for name in [project] if project else self.repository.project_names():
             self._check_file(partial(self.repository.load_project, name), result)
             self._check_file(partial(self.repository.load_objectives, name), result)
+            self._check_file(partial(self.repository.load_schedule, name), result)
         return result
 
     def _check_file(self, load: Callable[[], object], result: Check) -> None:
@@ -123,7 +140,8 @@ class ObjectiveService:
         file, editor = self._open(project)
         parent_id, dropped = self._prepare_parent(file, editor, parent_id)
         objective_id = new_id()
-        editor.add(_new_objective(objective_id, fields), parent_id)
+        given = _cleaned(fields, file.document)
+        editor.add(_new_objective(objective_id, given), parent_id)
         return self._save(file, editor, objective_id, dropped)
 
     def edit_objective(
@@ -132,7 +150,7 @@ class ObjectiveService:
         """Change fields of an objective."""
         file, editor = self._open(project)
         objective_id = find_objective(file.document, objective_id).id
-        for field, value in _cleaned(fields).items():
+        for field, value in _cleaned(fields, file.document).items():
             if field in Objective.__pydantic_fields__:
                 if value:
                     editor.set_field(objective_id, field, value)
@@ -169,6 +187,7 @@ class ObjectiveService:
                 f"{_name(objective)} has {below} objective(s) below it; "
                 "remove it with children if those should go too"
             )
+        _refuse_if_needed(file.document, objective)
         editor.remove(objective.id)
         return self._save(file, editor, objective.id)
 
@@ -203,7 +222,7 @@ class ObjectiveService:
         editor.set_hours(leaf.id, "spent", spent)
         return self._save(file, editor, leaf.id)
 
-    def _project_name(self, project: str) -> str:
+    def project_name(self, project: str) -> str:
         """The given project, else the default one, else the only one there is."""
         name = project or self.repository.load_settings().default_project
         if name:
@@ -214,7 +233,7 @@ class ObjectiveService:
         raise StorageError(f"Choose a project. Projects: {', '.join(names) or 'none'}")
 
     def _open(self, project: str) -> tuple[ObjectivesFile, DocumentEditor]:
-        file = self.repository.load_objectives(self._project_name(project))
+        file = self.repository.load_objectives(self.project_name(project))
         return file, DocumentEditor(file.data)
 
     def _save(
@@ -281,7 +300,23 @@ def _ids_from(objective: Objective) -> list[str]:
     return ids
 
 
-def _cleaned(fields: ObjectiveFields) -> dict[str, Any]:
+def _refuse_if_needed(document: ObjectivesDocument, objective: Objective) -> None:
+    """Make sure that nothing else depends on an objective or on what is below it."""
+    removed = set(_ids_from(objective))
+    waiting = [
+        _name(other)
+        for other in document.by_id().values()
+        if other.id not in removed and removed & set(other.depends_on)
+    ]
+    if waiting:
+        raise EditError(
+            f"{_name(objective)} is needed by {', '.join(waiting)}; "
+            "change what those depend on first"
+        )
+
+
+def _cleaned(fields: ObjectiveFields, document: ObjectivesDocument) -> dict[str, Any]:
+    """Texts without spaces around them, plain numbers and full ids."""
     unknown = set(fields) - ObjectiveFields.__annotations__.keys()
     if unknown:
         raise EditError(f"Cannot set {', '.join(sorted(unknown))}")
@@ -293,12 +328,15 @@ def _cleaned(fields: ObjectiveFields) -> dict[str, Any]:
             return [text for text in map(clean, value) if text]
         return _number(value) if isinstance(value, float) else value
 
-    return {field: clean(value) for field, value in fields.items()}
+    cleaned = {field: clean(value) for field, value in fields.items()}
+    if "depends_on" in cleaned:
+        needed = [find_objective(document, i).id for i in cleaned["depends_on"]]
+        cleaned["depends_on"] = needed
+    return cleaned
 
 
-def _new_objective(objective_id: str, fields: ObjectiveFields) -> dict[str, Any]:
-    """The fields of a new objective in the order of the model."""
-    given = _cleaned(fields)
+def _new_objective(objective_id: str, given: dict[str, Any]) -> dict[str, Any]:
+    """The given fields of a new objective in the order of the model."""
     hours = {key: given.pop(key) for key in ("estimated", "spent") if key in given}
     given |= {"id": objective_id, "hours": hours}
     order = Objective.__pydantic_fields__
