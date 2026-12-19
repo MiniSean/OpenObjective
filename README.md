@@ -29,11 +29,24 @@ openobjective show
 ```
 
 Every objective gets a random id, such as `k7m2qx9d`. Its first characters are
-enough in a command, as long as no other id starts with them. Use
-`openobjective --help` for all commands.
+enough in a command, as long as no other id starts with them. All commands are
+described in [docs/commands.md](docs/commands.md).
 
 You can also edit `projects/<project>/objectives.yaml` by hand. Leave out the id
-of a new objective, and run `openobjective validate` afterwards.
+of a new objective, and run `openobjective validate` afterwards. The format is
+described in [docs/data-format.md](docs/data-format.md).
+
+## Setting up a data repository
+
+Keep your objectives in a private repository of their own:
+
+1. Create the folders `config` and `projects`.
+2. Copy [AGENTS.md](src/openobjective/templates/AGENTS.md) into it. It tells LLMs how
+   to work with the objectives. For Claude Code, add a `CLAUDE.md` with the line
+   `@AGENTS.md`.
+3. Create a project with `openobjective project add`.
+4. Optionally choose a default project in `config/settings.yaml`:
+   `default_project: thesis`.
 
 ## Two repositories
 
@@ -50,7 +63,7 @@ Never commit personal objectives or configuration to this repository.
 docs/                        Documentation
 src/openobjective/models/      Data structures
 src/openobjective/interfaces/  Ways to interact with the engine
-src/openobjective/templates/   Templates for objectives and projects
+src/openobjective/templates/   Templates for data repositories
 tests/                       Tests
 ```
 
