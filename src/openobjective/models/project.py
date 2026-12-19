@@ -1,5 +1,3 @@
-from pydantic import Field
-
 from .base import Model, Text
 
 
@@ -11,9 +9,6 @@ class Project(Model):
 
     description: str = ""
     """What the project is about."""
-
-    id_prefix: str = Field(pattern=r"^[A-Z][A-Z0-9]*$")
-    """Start of every objective id in the project, such as EX."""
 
 
 class Settings(Model):

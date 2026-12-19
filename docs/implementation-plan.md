@@ -11,7 +11,7 @@ Plan for the first version of the OpenObjective engine, derived from
 | Measurable | Text targets with a metric and a goal. The user flags completion; the engine never evaluates the metrics |
 | Hours | Estimated and spent hours per leaf, both summed up the tree |
 | Interface | Python library with a thin command-line interface (CLI) |
-| Ids | Assigned by the engine, never by the user |
+| Ids | Short random texts without meaning, made by the engine |
 | Missing values | Models avoid `None`: a missing value is empty text, an empty list or 0. `None` is only used when "no value" means something those cannot express |
 | Version control | The engine only reads and writes files. Committing is left to the user |
 
@@ -30,19 +30,18 @@ projects/<project>/objectives.yaml Objectives of that project
 ```yaml
 name: Example project
 description: Shows the format
-id_prefix: EX
 ```
 
 `objectives.yaml`:
 
 ```yaml
 objectives:
-  - id: EX-1
+  - id: k7m2qx9d
     title: Publish the first release
     specific: The engine can be installed and used for daily tracking
     relevant: Replaces scattered notes
     children:
-      - id: EX-2
+      - id: b4tn8wej
         title: Cover the storage layer with tests
         specific: Loading, saving and editing are tested
         measurable:
@@ -79,21 +78,22 @@ part of the JSON Schema, so editors and LLMs see the same text.
 Problems come in two levels:
 
 - **Errors** mean the document is broken: invalid YAML, unknown fields, values of
-  the wrong type, a missing title, malformed or duplicate ids, ids with
-  another project's prefix, negative
+  the wrong type, a missing title, malformed or duplicate ids, negative
   hours, or `hours`/`completed` on a parent. The engine refuses to save a
   document with errors.
 - **Warnings** mean an objective is unfinished: an *expected* field is missing.
   Saving is allowed, so a tree can be written top-down and filled in later.
 
-Ids are the project prefix plus a number, such as `EX-1`. A prefix consists of
-capital letters and digits and starts with a letter. Every id must start with the
-prefix of its project, so the prefix should not change once it is in use.
+An id points at one objective, also after its title or place in the tree changes.
+It is needed to say which objective a command is about, and to follow an objective
+through the version history. It has no other meaning, so nothing depends on how it
+looks.
 
-Ids are assigned by the engine. Anyone who adds an objective by hand leaves the
-id out. The first command that loads the document gives it the highest number in
-use plus one, saves that and reports it. Ids do not change when an objective
-moves.
+Ids are short random texts, made by the engine. Anyone who adds an objective by
+hand leaves the id out. The first command that loads the document adds one, saves
+that and reports it. With billions of possible ids, two objectives never get the same
+one in practice, not even across projects and branches or after a removal. Nothing has
+to be counted or remembered for that.
 
 ### Layout
 
@@ -102,6 +102,10 @@ Saving keeps comments, field order, quotes, blank lines and block texts (`>` and
 uniform, and plain text spread over several lines is joined into one. Use `>` or
 `|` for longer texts. The rare `%YAML` line, and anything after a `...` line, is
 not kept.
+
+A comment belongs to an objective when it stands directly above it, or is indented
+deeper than its dash. It moves and disappears together with that objective. An edit
+that cannot be made safely because of an unusual layout is refused.
 
 ### Totals
 
@@ -126,6 +130,8 @@ service.py          Operations: add, edit, move, remove, complete, ...
         +-- rollup.py       Totals for the tree
         +-- validation.py   Errors and warnings
         +-- storage.py      Finds, loads and saves the YAML documents
+        +-- editing.py      Changes objectives without disturbing the rest
+        +-- yaml_text.py    Converts between YAML text and data
         |
 models/             Objective, Hours, Project, Settings
 ```
@@ -146,7 +152,9 @@ The data folder is taken from the `--data` option, then the
 
 ## Milestones
 
-Each milestone ends with passing tests. Tests use made-up example data only.
+Each milestone ends with passing tests. Tests use made-up example data only. They
+cover core functionality, the edge cases that matter for it, and bugs found
+before. They are kept few and are never random.
 
 ### 1. Models and validation (done)
 
@@ -164,19 +172,19 @@ for a document that breaks it.
 - Report the line number for invalid YAML.
 - Assign missing ids when a document is loaded and save them, with the id as the
   first field.
-- Check that ids start with the prefix of the project.
 
 *Done when* loading and saving an unchanged document keeps its comments, field
 order and values, and a failed save leaves the original intact.
 
-### 3. Totals
+### 3. Totals (done)
 
-- Hours and completion for every level of the tree.
+- Hours and completion for every level of the tree, and for the project as a
+  whole.
 
 *Done when* totals are correct for a tree of at least three levels, including
 completed leaves, overspent leaves and leaves without an estimate.
 
-### 4. Operations
+### 4. Operations (done)
 
 - Create a project.
 - Add, edit, move and remove an objective.
@@ -187,6 +195,7 @@ completed leaves, overspent leaves and leaves without an estimate.
   - the first child added below a leaf turns it into a parent. Its estimate is
     dropped and reported. If it has spent hours or is completed, the operation is
     refused, so that this information is not lost silently.
+- New and moved objectives come last below their parent.
 
 *Done when* every operation changes only the intended part of the file.
 
@@ -201,6 +210,9 @@ completed leaves, overspent leaves and leaves without an estimate.
 | `openobjective spend ID HOURS` | Add spent hours |
 | `openobjective validate` | List errors and warnings |
 | `openobjective schema` | Print the JSON Schema of the objectives document |
+
+The first characters of an id are enough when only one objective matches. Titles
+are shown next to ids everywhere.
 
 `show` and `validate` accept `--json` for use by scripts and LLMs. `validate`
 returns a non-zero exit code when there are errors.

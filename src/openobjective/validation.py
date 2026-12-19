@@ -78,12 +78,8 @@ def validate_settings(data: object) -> Validated[Settings]:
     return Validated(_parse(Settings, data))
 
 
-def validate_objectives(
-    data: object, id_prefix: str
-) -> Validated[ObjectivesDocument]:
-    """Check the objectives of a project with the given id prefix.
-
-    Raises InvalidDataError if there are errors.
+def validate_objectives(data: object) -> Validated[ObjectivesDocument]:
+    """Check an objectives document. Raises InvalidDataError if it has errors.
 
     Rules that span several fields or objectives are only checked once every
     field is valid by itself.
@@ -105,11 +101,6 @@ def validate_objectives(
                 )
             )
         titles_by_id.setdefault(objective.id, objective.title)
-        if objective.id.rpartition("-")[0] != id_prefix:
-            message = f"Should start with {id_prefix}-; remove it to get a new one"
-            problems.append(
-                _problem(Severity.ERROR, message, objective, location, "id")
-            )
         problems.extend(_check_parent(objective, location))
         problems.extend(_check_unfinished(objective, location))
 
